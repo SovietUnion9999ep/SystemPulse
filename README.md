@@ -8,8 +8,12 @@
 >
 > 编译 iOS App 必须用 macOS 上的 Xcode，但**装到手机并不需要 Mac**，本仓库已经备好三条路：
 >
-> 📦 **仓库**：<https://github.com/SovietUnion9999ep/SystemPulse>（Public，51 个文件已上传并逐个校验 SHA）。
+> 📦 **仓库**：<https://github.com/SovietUnion9999ep/SystemPulse>（Public）。
 > 打开它 → **Actions** → **Build IPA** → **Run workflow** → 等几分钟 → 底部下载 `SystemPulse-ipa`。
+>
+> ✅ **CI 已实跑跑通**：run `46966300367` 在 GitHub 的 `macos-15` runner 上完成了
+> `swift test` + `xcodebuild` 真机架构编译 + `make_ipa.sh` 打包 + artifact 上传，
+> 产物 `SystemPulse-ipa`（约 461 KB，含 `Payload/SystemPulse.app` 主程序与 Info.plist）。
 >
 > 1. **云端 macOS 编译 → Windows 签名安装**（推荐，能装成桌面独立 App）：
 >    仓库内置 `.github/workflows/build-ipa.yml`，GitHub 的 macOS runner 会跑 `swift test` 并产出
@@ -35,6 +39,19 @@
 | 设备 | `sysctlbyname` | 机型、CPU 品牌、核数、内存大小、系统版本 |
 
 UI：三个实时环形仪表 + CPU 每核心柱格 + 内存明细条 + Swift Charts 历史曲线 + 刷新间隔切换（0.5s / 1s / 2s / 5s）。
+
+### 采集层踩过的 SDK 坑（已在 CI 实测）
+
+这几处是本项目编译期 / 运行期真实撞出来的，写在这里免得后来人重踩：
+
+| 现象 | 原因 | 本项目的写法 |
+| --- | --- | --- |
+| `cannot find 'mach_task_self' in scope` | 新版 Swift SDK 不再把 `mach_task_self()` 宏导入到 `Darwin` 模块 | 改用同义的真实函数 `task_self_trap()` |
+| `processor_info_t has no member 'cpu_ticks'` | SDK 把 `processor_info_t` 折叠成 `UnsafeMutablePointer<Int32>`，结构体成员不可见 | 用裸指针按内存布局读；并按 `infoCount` 自动判断内联布局 / 指针布局 |
+| `cannot convert Int32 to task_flavor_t` | `TASK_VM_INFO` 等宏导入为 `Int32` | 显式写 `task_flavor_t(TASK_VM_INFO)` |
+| `sysctlbyname` 报 extra argument | Swift 侧该 C 函数只有 5 个参数 | 去掉尾部多余的 `0` |
+| `receive(minimumIncompleteLength:maximumIncompleteLength:)` 标签不存在 | Network.framework 第二个标签是 `maximumLength` | 改用 `maximumLength:` |
+| App Intents 里 `\(.$metric)` 报类型错误 | 参数引用要写成 key path | 写成 `\(\.$metric)` |
 
 ---
 
