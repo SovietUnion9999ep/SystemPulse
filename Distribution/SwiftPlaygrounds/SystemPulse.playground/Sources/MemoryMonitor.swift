@@ -56,7 +56,7 @@ public final class MemoryMonitor: @unchecked Sendable {
         let status = withUnsafeMutablePointer(to: &info) { pointer -> kern_return_t in
             pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { integerPointer in
                 var localCount = count
-                return task_info(mach_task_self(), TASK_VM_INFO, integerPointer, &localCount)
+                return task_info(task_self_trap(), task_flavor_t(TASK_VM_INFO), integerPointer, &localCount)
             }
         }
         guard status == KERN_SUCCESS else { return 0 }
