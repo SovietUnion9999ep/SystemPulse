@@ -245,24 +245,34 @@ public final class CPUMonitor: @unchecked Sendable {
         guard coreTotal > 0 else { return nil }
 
         defer {
-            // 内核对 PROCESSOR_CPU_LOAD_INFO 的分配口径是「每个 CPU 一个 processor_info_t」，
-            // 因此按 coreTotal * sizeof(processor_info_t) 释放最稳妥：
-            //   - 不会像「infoCount * sizeof(processor_info_t)」那样多释放 14 倍；
-            //   - 也不会像「infoCount * 4」那样在 infoCount 以结构体为单位时释放不足而泄漏。
-            let size = vm_size_t(coreTotal) * vm_size_t(MemoryLayout<processor_info_t>.stride)
+            // 内核把整块缓冲区一次性分配，按「缓冲区里的 int 个数」释放：
+            //   size = infoCount * sizeof(integer_t)
+            // 这是 Apple 示例代码与 XNU 源码里的约定口径。
+            let size = vm_size_t(infoCount) * vm_size_t(MemoryLayout<integer_t>.stride)
             let address = vm_address_t(UInt(bitPattern: UnsafeRawPointer(info)))
-            vm_deallocate(mach_task_self(), address, size)
+            vm_deallocate(task_self_trap(), address, size)
         }
 
         var ticks: [CPUTicks] = []
         ticks.reserveCapacity(coreTotal)
+
+        // PROCESSOR_CPU_LOAD_INFO 返回的缓冲区有两种布局，Swift 侧都被类型擦除成
+        // UnsafeMutablePointer<Int32>，无法从类型上区分，因此按 infoCount 判断：
+        //   A) 内联布局：每个核心一段连续结构体，cpu_ticks 是其中最前面的 4 个 int
+        //      （infoCount >= 核心数 * 4）
+        //   B) 指针布局：数组元素是指向各核心数据的指针
+        //      （infoCount 只有核心数或核心数 * 2）
+        // 两种布局下「基址 + 0..3」都是 (user, system, idle, nice) 四元组。
+        let inlineLayout = Int(infoCount) >= coreTotal * 4
+        let flat = UnsafeMutablePointer<Int32>(OpaquePointer(info))
+        let pointers = UnsafeMutablePointer<UnsafeMutablePointer<Int32>>(OpaquePointer(info))
+
         for index in 0..<coreTotal {
-            // cpu_ticks 是 (user, system, idle, nice) 四元组，元素为 32 位无符号计数
-            let raw = info[index].cpu_ticks
-            ticks.append(CPUTicks(user: UInt32(max(0, Int64(raw.0))),
-                                  system: UInt32(max(0, Int64(raw.1))),
-                                  idle: UInt32(max(0, Int64(raw.2))),
-                                  nice: UInt32(max(0, Int64(raw.3)))))
+            let base = inlineLayout ? (flat + index * 4) : pointers[index]
+            ticks.append(CPUTicks(user: UInt32(max(0, Int64(base[0]))),
+                                  system: UInt32(max(0, Int64(base[1]))),
+                                  idle: UInt32(max(0, Int64(base[2]))),
+                                  nice: UInt32(max(0, Int64(base[3])))))
         }
         coreCount = coreTotal
 
@@ -371,7 +381,7 @@ public final class MemoryMonitor: @unchecked Sendable {
         let status = withUnsafeMutablePointer(to: &info) { pointer -> kern_return_t in
             pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { integerPointer in
                 var localCount = count
-                return task_info(mach_task_self(), TASK_VM_INFO, integerPointer, &localCount)
+                return task_info(task_self_trap(), task_flavor_t(TASK_VM_INFO), integerPointer, &localCount)
             }
         }
         guard status == KERN_SUCCESS else { return 0 }
@@ -435,7 +445,7 @@ public final class ProcessMonitor: @unchecked Sendable {
         let status = withUnsafeMutablePointer(to: &info) { pointer -> kern_return_t in
             pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { integerPointer in
                 var localCount = count
-                return task_info(mach_task_self(), TASK_BASIC_INFO, integerPointer, &localCount)
+                return task_info(task_self_trap(), task_flavor_t(TASK_BASIC_INFO), integerPointer, &localCount)
             }
         }
         guard status == KERN_SUCCESS else { return 0 }
@@ -449,7 +459,7 @@ public final class ProcessMonitor: @unchecked Sendable {
     private static func threadCount() -> Int {
         var threads: thread_act_array_t?
         var count = mach_msg_type_number_t(0)
-        guard task_threads(mach_task_self(), &threads, &count) == KERN_SUCCESS else { return 0 }
+        guard task_threads(task_self_trap(), &threads, &count) == KERN_SUCCESS else { return 0 }
         return Int(count)
     }
 }
@@ -967,16 +977,16 @@ public struct DeviceInfo: Equatable, Sendable {
 
     private static func sysctlString(_ name: String) -> String? {
         var size = 0
-        guard sysctlbyname(name, nil, &size, nil, 0, 0) == 0, size > 0 else { return nil }
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buffer = [CChar](repeating: 0, count: size)
-        guard sysctlbyname(name, &buffer, &size, nil, 0, 0) == 0 else { return nil }
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
         return String(cString: buffer)
     }
 
     private static func sysctlInt(_ name: String) -> Int64? {
         var value: Int64 = 0
         var size = MemoryLayout<Int64>.size
-        guard sysctlbyname(name, &value, &size, nil, 0, 0) == 0 else { return nil }
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
         return value
     }
 }
@@ -1011,6 +1021,9 @@ public final class SystemSampler: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.systempulse.sampler", qos: .utility)
     private let lock = NSLock()
+    /// 采样锁：定时器、HTTP 接口、URL scheme 都可能同时触发采样，
+    /// 采集器内部有差分基线等可变状态，必须串行化，否则会读到错乱的增量。
+    private let sampleLock = NSLock()
     private var timer: DispatchSourceTimer?
     private var latest = SystemSnapshot()
 
@@ -1041,15 +1054,19 @@ public final class SystemSampler: @unchecked Sendable {
 
     /// 立即执行一次采样
     public func sample() {
-        var snapshot = SystemSnapshot()
-        snapshot.timestamp = Date()
-        snapshot.cpu = cpuMonitor.sample()
-        snapshot.memory = memoryMonitor.sample()
-        snapshot.gpu = gpuMonitor.sample()
-        snapshot.process = processMonitor.sample()
-        snapshot.thermal = ProcessInfo.processInfo.thermalState
+        // 采样本体加锁串行；回调放到锁外，避免回调里再次触发采样造成自锁。
+        let snapshot = sampleLock.withLock { () -> SystemSnapshot in
+            var snapshot = SystemSnapshot()
+            snapshot.timestamp = Date()
+            snapshot.cpu = cpuMonitor.sample()
+            snapshot.memory = memoryMonitor.sample()
+            snapshot.gpu = gpuMonitor.sample()
+            snapshot.process = processMonitor.sample()
+            snapshot.thermal = ProcessInfo.processInfo.thermalState
 
-        lock.withLock { latest = snapshot }
+            lock.withLock { latest = snapshot }
+            return snapshot
+        }
         onSample?(snapshot)
     }
 }
@@ -1378,13 +1395,13 @@ final class MonitorViewModel: ObservableObject, @unchecked Sendable {
         pointIndex += 1
 
         if let cpu = sample.cpu {
-            append(cpuHistory, HistoryPoint(id: id, value: cpu.total))
+            append(&cpuHistory, HistoryPoint(id: id, value: cpu.total))
         }
         if let memory = sample.memory {
-            append(memoryHistory, HistoryPoint(id: id, value: memory.usedFraction))
+            append(&memoryHistory, HistoryPoint(id: id, value: memory.usedFraction))
         }
         if let gpu = sample.gpu, let utilization = gpu.deviceUtilization {
-            append(gpuHistory, HistoryPoint(id: id, value: utilization))
+            append(&gpuHistory, HistoryPoint(id: id, value: utilization))
         }
     }
 
@@ -1704,8 +1721,15 @@ final class MetricsServer: ObservableObject {
 
     private func startOnMain() {
         guard listener == nil else { return }
-        guard let newListener = makeListener(port: MetricsServer.defaultPort) ?? makeListener(port: nil) else { return }
+        guard let newListener = makeListener(port: MetricsServer.defaultPort) else { return }
+        install(newListener, preferredPort: MetricsServer.defaultPort)
+    }
 
+    /// 装上监听器。
+    ///
+    /// `preferredPort` 非空表示这是「指定端口」那一轮：`NWListener` 端口被占用时
+    /// 是**异步失败**（不会抛异常），所以要在失败回调里退到随机端口重来一次。
+    private func install(_ newListener: NWListener, preferredPort: UInt16?) {
         listener = newListener
         newListener.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
@@ -1716,7 +1740,9 @@ final class MetricsServer: ObservableObject {
                     self.port = actual
                     self.isRunning = true
                 }
-            case .failed, .cancelled:
+            case .failed:
+                DispatchQueue.main.async { self.handleFailure(preferredPort: preferredPort) }
+            case .cancelled:
                 DispatchQueue.main.async { self.isRunning = false }
             default:
                 break
@@ -1726,6 +1752,13 @@ final class MetricsServer: ObservableObject {
             self?.handle(connection)
         }
         newListener.start(queue: queue)
+    }
+
+    private func handleFailure(preferredPort: UInt16?) {
+        isRunning = false
+        listener = nil
+        guard preferredPort != nil, let fallback = makeListener(port: nil) else { return }
+        install(fallback, preferredPort: nil)
     }
 
     /// 绑定到回环地址。指定端口失败时（被占用）返回 nil，由调用方退到随机端口。
@@ -1741,7 +1774,7 @@ final class MetricsServer: ObservableObject {
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumIncompleteLength: 16384) { [weak self] data, _, _, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, _, error in
             guard let self, let data, error == nil else {
                 connection.cancel()
                 return
