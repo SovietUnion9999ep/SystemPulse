@@ -59,8 +59,15 @@ final class MetricsServer: ObservableObject {
 
     private func startOnMain() {
         guard listener == nil else { return }
-        guard let newListener = makeListener(port: MetricsServer.defaultPort) ?? makeListener(port: nil) else { return }
+        guard let newListener = makeListener(port: MetricsServer.defaultPort) else { return }
+        install(newListener, preferredPort: MetricsServer.defaultPort)
+    }
 
+    /// 装上监听器。
+    ///
+    /// `preferredPort` 非空表示这是「指定端口」那一轮：`NWListener` 端口被占用时
+    /// 是**异步失败**（不会抛异常），所以要在失败回调里退到随机端口重来一次。
+    private func install(_ newListener: NWListener, preferredPort: UInt16?) {
         listener = newListener
         newListener.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
@@ -71,7 +78,9 @@ final class MetricsServer: ObservableObject {
                     self.port = actual
                     self.isRunning = true
                 }
-            case .failed, .cancelled:
+            case .failed:
+                DispatchQueue.main.async { self.handleFailure(preferredPort: preferredPort) }
+            case .cancelled:
                 DispatchQueue.main.async { self.isRunning = false }
             default:
                 break
@@ -81,6 +90,13 @@ final class MetricsServer: ObservableObject {
             self?.handle(connection)
         }
         newListener.start(queue: queue)
+    }
+
+    private func handleFailure(preferredPort: UInt16?) {
+        isRunning = false
+        listener = nil
+        guard preferredPort != nil, let fallback = makeListener(port: nil) else { return }
+        install(fallback, preferredPort: nil)
     }
 
     /// 绑定到回环地址。指定端口失败时（被占用）返回 nil，由调用方退到随机端口。
@@ -96,7 +112,7 @@ final class MetricsServer: ObservableObject {
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumIncompleteLength: 16384) { [weak self] data, _, _, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, _, error in
             guard let self, let data, error == nil else {
                 connection.cancel()
                 return

@@ -59,13 +59,13 @@ final class MonitorViewModel: ObservableObject, @unchecked Sendable {
         pointIndex += 1
 
         if let cpu = sample.cpu {
-            append(cpuHistory, HistoryPoint(id: id, value: cpu.total))
+            append(&cpuHistory, HistoryPoint(id: id, value: cpu.total))
         }
         if let memory = sample.memory {
-            append(memoryHistory, HistoryPoint(id: id, value: memory.usedFraction))
+            append(&memoryHistory, HistoryPoint(id: id, value: memory.usedFraction))
         }
         if let gpu = sample.gpu, let utilization = gpu.deviceUtilization {
-            append(gpuHistory, HistoryPoint(id: id, value: utilization))
+            append(&gpuHistory, HistoryPoint(id: id, value: utilization))
         }
     }
 

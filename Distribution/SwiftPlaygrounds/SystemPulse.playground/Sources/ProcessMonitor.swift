@@ -56,7 +56,7 @@ public final class ProcessMonitor: @unchecked Sendable {
         let status = withUnsafeMutablePointer(to: &info) { pointer -> kern_return_t in
             pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { integerPointer in
                 var localCount = count
-                return task_info(mach_task_self(), TASK_BASIC_INFO, integerPointer, &localCount)
+                return task_info(task_self_trap(), task_flavor_t(TASK_BASIC_INFO), integerPointer, &localCount)
             }
         }
         guard status == KERN_SUCCESS else { return 0 }
@@ -70,7 +70,7 @@ public final class ProcessMonitor: @unchecked Sendable {
     private static func threadCount() -> Int {
         var threads: thread_act_array_t?
         var count = mach_msg_type_number_t(0)
-        guard task_threads(mach_task_self(), &threads, &count) == KERN_SUCCESS else { return 0 }
+        guard task_threads(task_self_trap(), &threads, &count) == KERN_SUCCESS else { return 0 }
         return Int(count)
     }
 }
