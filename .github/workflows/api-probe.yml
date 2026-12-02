@@ -139,4 +139,40 @@ jobs:
           }
           EOF
 
+          probe L_cpu_layout_runtime <<'EOF'
+          import Darwin
+          var count: mach_msg_type_number_t = 0
+          var info: processor_info_array_t? = nil
+          var infoCount: mach_msg_type_number_t = 0
+          _ = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &count, &info, &infoCount)
+          guard let info else { exit(1) }
+          print("count=\(count) infoCount=\(infoCount)")
+          let flat = UnsafeMutablePointer<Int32>(OpaquePointer(info))
+          print("flat=\(flat[0]) \(flat[1]) \(flat[2]) \(flat[3])")
+          let pointers = UnsafeMutablePointer<UnsafeMutablePointer<Int32>>(OpaquePointer(info))
+          let p0 = pointers[0]
+          print("ptr=\(p0[0]) \(p0[1]) \(p0[2]) \(p0[3])")
+          print("inlineDecision=\(Int(infoCount) >= Int(count) * 4)")
+          EOF
+
+          probe M_adaptive_cpu_compiles <<'EOF'
+          import Darwin
+          var count: mach_msg_type_number_t = 0
+          var info: processor_info_array_t? = nil
+          var infoCount: mach_msg_type_number_t = 0
+          _ = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &count, &info, &infoCount)
+          guard let info else { exit(1) }
+          let coreTotal = Int(count)
+          let inlineLayout = Int(infoCount) >= coreTotal * 4
+          let flat = UnsafeMutablePointer<Int32>(OpaquePointer(info))
+          let pointers = UnsafeMutablePointer<UnsafeMutablePointer<Int32>>(OpaquePointer(info))
+          for index in 0..<coreTotal {
+              let base = inlineLayout ? (flat + index * 4) : pointers[index]
+              _ = UInt32(max(0, Int64(base[0])))
+              _ = UInt32(max(0, Int64(base[1])))
+              _ = UInt32(max(0, Int64(base[2])))
+              _ = UInt32(max(0, Int64(base[3])))
+          }
+          EOF
+
           echo "---- probe done ----"
