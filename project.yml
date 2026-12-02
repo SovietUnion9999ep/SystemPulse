@@ -1,0 +1,49 @@
+name: SystemPulse
+options:
+  bundleIdPrefix: com.systempulse
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    # "5.0" 表示 Swift 5 语言模式；Xcode 14~16 都接受。
+    # 写成 "5.9" 在部分 Xcode 版本上会被拒绝。
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+
+targets:
+  SystemPulse:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+      - path: Sources/SysMetrics
+    settings:
+      base:
+        INFOPLIST_FILE: Support/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        PRODUCT_BUNDLE_IDENTIFIER: com.systempulse.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+# 显式声明 scheme，这样 CI 里 `xcodebuild -scheme SystemPulse` 可以直接使用，
+# 也让 Xcode 打开工程后不再依赖「自动生成 scheme」。
+schemes:
+  SystemPulse:
+    build:
+      targets:
+        SystemPulse: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
