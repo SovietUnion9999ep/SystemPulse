@@ -59,12 +59,12 @@ git push -u origin main
 > 是标准未签名 IPA（无 `_CodeSignature` / 无 `embedded.mobileprovision`），
 > 正好是 Sideloadly 需要的输入格式。
 >
-> ⚠️ macOS runner 是共享资源，高峰期排队可能到十几分钟；`macos-15`（arm64）排队尤其慢，
-> 想快一点可以把 `build-ipa.yml` 里的 `runs-on` 改成 `macos-15-intel`（已实测可用）。
->
-> **关于 runner 标签**：工作流里用的是 `macos-15`。GitHub 现在会把 `macos-14` 解析成 arm64 runner
-> `macos-14-arm64-us-default`，部分账号会直接报 `The configuration 'macos-14-arm64-us-default' is not supported`
-> 并把 job 秒取消——遇到这个报错就把 `runs-on` 改成 `macos-15` 或 `macos-15-intel`。
+> ⚠️ **runner 选哪个**：工作流用 `macos-15-intel`。GitHub 的 macOS **arm64** 池常年排队，
+> 还会偶发 `The job was not acquired by Runner of type hosted even after multiple attempts`
+> 直接把 job 判失败（与你的代码无关）；intel 池是独立配额，实际快很多。
+> 另外 `macos-14` 现在会被解析成 `macos-14-arm64-us-default`，部分账号直接报
+> `The configuration 'macos-14-arm64-us-default' is not supported` 并秒取消 job——
+> 所以只认 `macos-15` / `macos-15-intel` 这两个标签。
 
 ### A3. 在 Windows 上签名并安装到 iPhone
 
