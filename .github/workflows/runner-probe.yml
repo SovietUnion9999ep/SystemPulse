@@ -1,0 +1,24 @@
+name: Runner probe
+on:
+  workflow_dispatch:
+jobs:
+  p-macos15:
+    runs-on: macos-15
+    steps:
+      - run: echo hello
+  p-macos15intel:
+    runs-on: macos-15-intel
+    steps:
+      - run: echo hello
+  p-macoslatest:
+    runs-on: macos-latest
+    steps:
+      - run: echo hello
+  p-macos14large:
+    runs-on: macos-14-large
+    steps:
+      - run: echo hello
+  p-macos15large:
+    runs-on: macos-15-large
+    steps:
+      - run: echo hello
