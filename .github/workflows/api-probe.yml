@@ -175,4 +175,28 @@ jobs:
           }
           EOF
 
+          probe_run() {
+            name="$1"
+            cat > /tmp/p.swift
+            if out=$(xcrun swiftc -o /tmp/p /tmp/p.swift 2>&1); then
+              echo "COMPILED $name"
+              /tmp/p 2>&1 | head -20 | while read -r line; do echo "RUN $name :: $line"; done
+            else
+              echo "FAIL $name :: $(echo "$out" | grep -m1 'error:' | sed 's/^[[:space:]]*//')"
+            fi
+          }
+
+          probe_run L_cpu_layout_runtime <<'EOF'
+          import Darwin
+          var count: mach_msg_type_number_t = 0
+          var info: processor_info_array_t? = nil
+          var infoCount: mach_msg_type_number_t = 0
+          _ = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &count, &info, &infoCount)
+          guard let info else { exit(1) }
+          print("count=\(count) infoCount=\(infoCount)")
+          let flat = UnsafeMutablePointer<Int32>(OpaquePointer(info))
+          print("raw0=\(flat[0]) raw1=\(flat[1]) raw2=\(flat[2]) raw3=\(flat[3])")
+          print("inlineDecision=\(Int(infoCount) >= Int(count) * 4)")
+          EOF
+
           echo "---- probe done ----"
