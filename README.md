@@ -8,6 +8,9 @@
 >
 > 编译 iOS App 必须用 macOS 上的 Xcode，但**装到手机并不需要 Mac**，本仓库已经备好三条路：
 >
+> 📦 **仓库**：<https://github.com/SovietUnion9999ep/SystemPulse>（Public，51 个文件已上传并逐个校验 SHA）。
+> 打开它 → **Actions** → **Build IPA** → **Run workflow** → 等几分钟 → 底部下载 `SystemPulse-ipa`。
+>
 > 1. **云端 macOS 编译 → Windows 签名安装**（推荐，能装成桌面独立 App）：
 >    仓库内置 `.github/workflows/build-ipa.yml`，GitHub 的 macOS runner 会跑 `swift test` 并产出
 >    未签名 `SystemPulse.ipa`，下载后用 Windows 上的 Sideloadly 填 Apple ID 即可装进 iPhone；
