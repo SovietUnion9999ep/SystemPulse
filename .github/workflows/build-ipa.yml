@@ -16,7 +16,7 @@ jobs:
   # 核心库单元测试（跑在 macOS 上，用的是真实 Mach API）
   test:
     name: Core library tests
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -26,7 +26,7 @@ jobs:
   # 构建可安装的（未签名）.ipa
   build:
     name: Build unsigned IPA
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
