@@ -21,7 +21,7 @@
 ### A1. 把项目传到 GitHub
 
 > ✅ **这一步已经替你做完了**：代码已在 **<https://github.com/SovietUnion9999ep/SystemPulse>**
-> （Public，51 个文件，含 `.github/workflows/build-ipa.yml`；每个文件的 blob SHA 都与本地逐个校验一致）。
+> （Public，含 `.github/workflows/build-ipa.yml`；每个文件的 blob SHA 都与本地逐个校验一致）。
 > 下面的步骤是「想自己再传一份 / 换仓库」时用的备用方案。
 
 1. Windows 上装 [Git for Windows](https://git-scm.com/download/win)（装完重启终端）。
@@ -52,6 +52,15 @@ git push -u origin main
 4. 全部变绿后，在这次运行页面底部的 **Artifacts** 区域下载 `SystemPulse-ipa`。
    下载到的是 zip，解压后得到 **`SystemPulse.ipa`**。
 
+> ✅ **已经替你实跑过一次**：run **46966300367** 的 `Build unsigned IPA` job 全绿，
+> 产出的 `SystemPulse-ipa`（约 461 KB）解压后结构为
+> `Payload/SystemPulse.app/{SystemPulse, Info.plist, Assets.car, AppIcon*.png, PkgInfo}`，
+> 是标准未签名 IPA（无 `_CodeSignature` / 无 `embedded.mobileprovision`），
+> 正好是 Sideloadly 需要的输入格式。
+>
+> ⚠️ macOS runner 是共享资源，高峰期排队可能到十几分钟；`macos-15`（arm64）排队尤其慢，
+> 想快一点可以把 `build-ipa.yml` 里的 `runs-on` 改成 `macos-15-intel`（已实测可用）。
+>
 > **关于 runner 标签**：工作流里用的是 `macos-15`。GitHub 现在会把 `macos-14` 解析成 arm64 runner
 > `macos-14-arm64-us-default`，部分账号会直接报 `The configuration 'macos-14-arm64-us-default' is not supported`
 > 并把 job 秒取消——遇到这个报错就把 `runs-on` 改成 `macos-15` 或 `macos-15-intel`。
