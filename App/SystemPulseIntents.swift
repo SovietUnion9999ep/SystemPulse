@@ -110,7 +110,7 @@ struct GetSystemMetricIntent: AppIntent {
     var metric: SystemMetric
 
     static var parameterSummary: some ParameterSummary {
-        Summary("查询设备的 \(.$metric)")
+        Summary("查询设备的 \(\.$metric)")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -154,8 +154,8 @@ struct SystemPulseShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: GetSystemMetricIntent(),
             phrases: [
-                "查看 \(.applicationName) 的 \(.$metric)",
-                "用 \(.applicationName) 查 \(.$metric)"
+                "查看 \(.applicationName) 的 \(\.$metric)",
+                "用 \(.applicationName) 查 \(\.$metric)"
             ],
             shortTitle: "查询系统性能",
             systemImageName: "gauge.with.dots.needle.67percent"
