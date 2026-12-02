@@ -14,6 +14,7 @@
 > ✅ **CI 已实跑跑通**：run `46966300367` 在 GitHub 的 `macos-15` runner 上完成了
 > `swift test` + `xcodebuild` 真机架构编译 + `make_ipa.sh` 打包 + artifact 上传，
 > 产物 `SystemPulse-ipa`（约 461 KB，含 `Payload/SystemPulse.app` 主程序与 Info.plist）。
+> 工作流是**单个 job**（测试是非阻塞步骤），所以「变绿 = 有 IPA 可下载」。
 >
 > 1. **云端 macOS 编译 → Windows 签名安装**（推荐，能装成桌面独立 App）：
 >    仓库内置 `.github/workflows/build-ipa.yml`，GitHub 的 macOS runner 会跑 `swift test` 并产出
