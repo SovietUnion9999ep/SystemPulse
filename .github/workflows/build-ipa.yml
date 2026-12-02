@@ -1,0 +1,73 @@
+name: Build IPA
+
+# 触发方式：
+#   1. 仓库页面 → Actions → Build IPA → Run workflow（手动触发）
+#   2. 打 tag 推送（git push origin v1.0.0）自动触发
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  # 核心库单元测试（跑在 macOS 上，用的是真实 Mach API）
+  test:
+    name: Core library tests
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: swift test
+        run: swift test -v
+
+  # 构建可安装的（未签名）.ipa
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build for iOS device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SystemPulse.xcodeproj \
+            -scheme SystemPulse \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ENABLE_BITCODE=NO \
+            build 2>&1 | tee build.log
+
+      - name: Package IPA
+        run: |
+          chmod +x Distribution/make_ipa.sh
+          ./Distribution/make_ipa.sh
+
+      - name: Show bundle info
+        run: |
+          APP="build/Build/Products/Release-iphoneos/SystemPulse.app"
+          ls -la "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist" || true
+          file "$APP/SystemPulse"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SystemPulse-ipa
+          path: artifacts/SystemPulse.ipa
+          if-no-files-found: error
+          retention-days: 30
