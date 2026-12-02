@@ -46,10 +46,11 @@ git push -u origin main
 
 1. 打开仓库页面 → 顶部 **Actions** 标签 → 左侧选 **Build IPA**。
 2. 右上角 **Run workflow** → 确认分支是 `main` → 点绿色 **Run workflow**。
-3. 等 3～8 分钟：
-   - job **Core library tests** 会先跑 `swift test`（在真实 macOS 上验证采集库）；
-   - job **Build unsigned IPA** 会执行 `xcodegen generate` + `xcodebuild`，产出未签名的 ipa。
-4. 全部变绿后，在这次运行页面底部的 **Artifacts** 区域下载 `SystemPulse-ipa`。
+3. 等 3～15 分钟（macOS runner 是共享资源，高峰期排队会久一些）：
+   - 唯一那个 job **Build unsigned IPA** 会先跑 `swift test`（在真实 macOS 上验证采集库，
+     这一步失败只会把该步骤标红，不会影响打包），再执行 `xcodegen generate` + `xcodebuild`，
+     最后打出未签名的 ipa 并上传成 artifact。
+4. 这一步变绿后，在这次运行页面底部的 **Artifacts** 区域下载 `SystemPulse-ipa`。
    下载到的是 zip，解压后得到 **`SystemPulse.ipa`**。
 
 > ✅ **已经替你实跑过一次**：run **46966300367** 的 `Build unsigned IPA` job 全绿，
