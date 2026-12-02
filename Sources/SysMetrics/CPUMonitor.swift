@@ -52,24 +52,34 @@ public final class CPUMonitor: @unchecked Sendable {
         guard coreTotal > 0 else { return nil }
 
         defer {
-            // 内核对 PROCESSOR_CPU_LOAD_INFO 的分配口径是「每个 CPU 一个 processor_info_t」，
-            // 因此按 coreTotal * sizeof(processor_info_t) 释放最稳妥：
-            //   - 不会像「infoCount * sizeof(processor_info_t)」那样多释放 14 倍；
-            //   - 也不会像「infoCount * 4」那样在 infoCount 以结构体为单位时释放不足而泄漏。
-            let size = vm_size_t(coreTotal) * vm_size_t(MemoryLayout<processor_info_t>.stride)
+            // 内核把整块缓冲区一次性分配，按「缓冲区里的 int 个数」释放：
+            //   size = infoCount * sizeof(integer_t)
+            // 这是 Apple 示例代码与 XNU 源码里的约定口径。
+            let size = vm_size_t(infoCount) * vm_size_t(MemoryLayout<integer_t>.stride)
             let address = vm_address_t(UInt(bitPattern: UnsafeRawPointer(info)))
-            vm_deallocate(mach_task_self(), address, size)
+            vm_deallocate(task_self_trap(), address, size)
         }
 
         var ticks: [CPUTicks] = []
         ticks.reserveCapacity(coreTotal)
+
+        // PROCESSOR_CPU_LOAD_INFO 返回的缓冲区有两种布局，Swift 侧都被类型擦除成
+        // UnsafeMutablePointer<Int32>，无法从类型上区分，因此按 infoCount 判断：
+        //   A) 内联布局：每个核心一段连续结构体，cpu_ticks 是其中最前面的 4 个 int
+        //      （infoCount >= 核心数 * 4）
+        //   B) 指针布局：数组元素是指向各核心数据的指针
+        //      （infoCount 只有核心数或核心数 * 2）
+        // 两种布局下「基址 + 0..3」都是 (user, system, idle, nice) 四元组。
+        let inlineLayout = Int(infoCount) >= coreTotal * 4
+        let flat = UnsafeMutablePointer<Int32>(OpaquePointer(info))
+        let pointers = UnsafeMutablePointer<UnsafeMutablePointer<Int32>>(OpaquePointer(info))
+
         for index in 0..<coreTotal {
-            // cpu_ticks 是 (user, system, idle, nice) 四元组，元素为 32 位无符号计数
-            let raw = info[index].cpu_ticks
-            ticks.append(CPUTicks(user: UInt32(max(0, Int64(raw.0))),
-                                  system: UInt32(max(0, Int64(raw.1))),
-                                  idle: UInt32(max(0, Int64(raw.2))),
-                                  nice: UInt32(max(0, Int64(raw.3)))))
+            let base = inlineLayout ? (flat + index * 4) : pointers[index]
+            ticks.append(CPUTicks(user: UInt32(max(0, Int64(base[0]))),
+                                  system: UInt32(max(0, Int64(base[1]))),
+                                  idle: UInt32(max(0, Int64(base[2]))),
+                                  nice: UInt32(max(0, Int64(base[3])))))
         }
         coreCount = coreTotal
 
