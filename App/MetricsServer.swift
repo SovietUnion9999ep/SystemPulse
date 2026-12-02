@@ -112,7 +112,7 @@ final class MetricsServer: ObservableObject {
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumIncompleteLength: 16384) { [weak self] data, _, _, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, _, error in
             guard let self, let data, error == nil else {
                 connection.cancel()
                 return
